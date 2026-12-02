@@ -57,7 +57,7 @@ class AtlasReferenceModel:
         """
         Boolean result is whether z-score in `normalize_functional_marker` is above or below 0.
         """
-        z_score = self.predict_z_score(identity_intensities, measured_functional)
+        z_score = self.normalize_functional_marker(identity_intensities, measured_functional)
         with np.errstate(invalid='ignore'):
             return z_score > threshold
 

@@ -986,7 +986,7 @@ async def get_atlas_model(
                     detail=f'Atlas model id={model_id} not found for '
                            f'study="{study}", target_channel="{target_channel}".',
                 )
-        onnx_bytes = StoredAtlasModels.get_atlas_model_bytes(cursor, metadata["id"])
+        onnx_bytes = StoredAtlasModels.get_atlas_model(cursor, metadata["id"])
     if onnx_bytes is None:
         raise HTTPException(status_code=404, detail='Model bytes not found.')
     return Response(

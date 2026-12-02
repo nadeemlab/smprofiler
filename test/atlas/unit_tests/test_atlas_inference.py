@@ -82,7 +82,7 @@ def test_rejects_model_outside_the_contract():
         model.normalize_functional_marker(features[:2], np.zeros(2))
     except ValueError:
         return
-    raise AssertionError('predict_z_score should reject a graph without the (X, measured) -> (z, mean, std) contract')
+    raise AssertionError('normalize_functional_marker should reject a graph without the (X, measured) -> (z, mean, std) contract')
 
 
 def main():
