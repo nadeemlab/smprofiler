@@ -75,3 +75,5 @@ scripts/models/
 /models/
 .temporary_http_response_cache.sqlite.db
 cell_atlas_small.parquet
+
+/models_full/
