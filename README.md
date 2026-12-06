@@ -362,13 +362,13 @@ This work is funded by the 7-year NIH/NCI R37 MERIT Award ([R37CA295658](https:/
 ## Reference
 If you find our work useful in your research or if you use parts of this code or the dataset, please cite the following paper:
 ```
-@article{mathews2026spatialentropy,
-  title={Voronoi-Markov chain and spatial entropy for point pattern analysis},
-  author={Mathews, James and Couzo, Francisco and Petrov, Alexander and Chatterjee, Avijit and Nadeem, Saad},
-  journal={NeurIPS},
-  year={2026}
+@inproceedings{jr2026voronoimarkov,
+    title={Voronoi-Markov chain and spatial entropy for point pattern analysis},
+    author={James C Mathews Jr and Francisco Couzo and Aleksandr Petrov and Avijit Chatterjee and Saad Nadeem},
+    booktitle={The Fortieth Annual Conference on Neural Information Processing Systems},
+    year={2026},
+    url={https://openreview.net/forum?id=lD4F4lCTcN}
 }
-
 ```
 
 
