@@ -107,6 +107,13 @@ class TrainingStudy:
             logger.warning('Something went wrong forming cross validation split.')
             return False
         self._train_and_select_best_model()
+        if ModelSelectionFitting.performance_collapsed(self._selected.cv_r2, self._selected.test_r2):
+            logger.error(
+                'Not exporting model for "%s": test R²=%.4f is far below cross-validation R²=%.4f.',
+                target_channel, self._selected.test_r2, self._selected.cv_r2,
+            )
+            self._cleanup_training_state()
+            return False
         self._export()
         return True
 
