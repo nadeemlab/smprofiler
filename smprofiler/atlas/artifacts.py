@@ -4,7 +4,6 @@ ONNX model artifact export, validation, and metadata.
 import json
 from pathlib import Path
 from typing import cast
-from typing import TypeVar
 
 import numpy as np
 from numpy.typing import NDArray
@@ -15,13 +14,10 @@ from skl2onnx.common.data_types import FloatTensorType
 from sklearn.ensemble import ExtraTreesRegressor
 from sklearn.ensemble import RandomForestRegressor
 from sklearn.linear_model import BayesianRidge
-# from onnxruntime import InferenceSession
-# from onnxruntime import SessionOptions
-InferenceSession = TypeVar('InferenceSession')
-SessionOptions = TypeVar('SessionOptions')
 
 from smprofiler.standalone_utilities.log_formats import colorized_logger
 from smprofiler.atlas.model_selection_fitting import ModelSelectionFitting
+from smprofiler.atlas.onnx_runtime import create_session
 
 logger = colorized_logger(__name__)
 
@@ -288,13 +284,7 @@ class SklearnToONNXValidation:
         Returns two flags indicating respectively sufficient concordance of the ordinary
         prediction (mean and z) and of the predicted standard deviation.
         """
-        logger.warning('Until onnxruntime is available or alternative is used, validation of generated ONNX models cannot be done.')
-        return (True, True)
-
-        options = SessionOptions()
-        ERROR_LEVEL = 3
-        options.log_severity_level = ERROR_LEVEL
-        session = InferenceSession(onnx_model if isinstance(onnx_model, bytes) else str(onnx_model), sess_options=options)
+        session = create_session(onnx_model if isinstance(onnx_model, bytes) else str(onnx_model))
         dtype = np.float64 if double_precision else np.float32
         feeds = {'X': np.asarray(X_raw, dtype=dtype), 'measured': np.asarray(measured_raw, dtype=dtype)}
         onnx_z, onnx_mean, onnx_std = (np.asarray(o, dtype=np.float64).reshape(-1) for o in session.run(list(ONNX_OUTPUT_NAMES), feeds))

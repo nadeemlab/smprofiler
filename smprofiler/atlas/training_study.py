@@ -102,6 +102,10 @@ class TrainingStudy:
             ordinary, std = self._validate_onnx()
             ordinary_concordances += 1 if ordinary else 0
             std_concordances += 1 if std else 0
+            if ordinary and std:
+                self._save()
+            else:
+                logger.error('Not saving model for "%s": the ONNX model does not match the original.', channel.study_specific_name)
             self._cleanup_training_state()
         self.progress.model_counter += model_counter
         self.progress.number_validated += ordinary_concordances
@@ -238,15 +242,15 @@ class TrainingStudy:
         return tree_calibration
 
     def _export(self) -> None:
-        save_to_file = self.options.output_directory is not None
         self._onnx_bytes = SklearnToONNX.export_to_onnx(
             self._selected.model,
             self._selected.name,
             self.feature_matrices.reference_cell_data_identity_normalized.shape[1],
-            self._get_onnx_model_path() if save_to_file else None,
             double_precision=False,
             tree_calibration=self._tree_calibration,
         )
+
+    def _save(self) -> None:
         metadata = {
             'study': self.scenario.study_handle,
             'target_channel': self._splits.target_channel,
@@ -263,7 +267,11 @@ class TrainingStudy:
             'onnx_input_dtype': 'float32',
             'onnx_has_std': True,
         }
-        if save_to_file:
+        if self.options.output_directory is not None:
+            path = self._get_onnx_model_path()
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(self._onnx_bytes)
+            logger.info('ONNX model saved: %s', path)
             write_metadata_to_file(
                 self._get_onnx_metadata_path(),
                 **metadata,

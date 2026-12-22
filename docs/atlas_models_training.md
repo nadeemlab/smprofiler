@@ -91,7 +91,12 @@ are a first approximation and should be revisited after a full-data run.
 
 ## Validation
 `validate_onnx` runs each exported model on original rows held out and compares the models
-trained with 3 different architectures against the numpy/sklearn reference.
+trained with 3 different architectures against the numpy/sklearn reference. A model that does
+not match is reported and not saved.
+
+**Telemetry.** Recent versions of `onnxruntime` send usage data to Microsoft by default. Always import
+it from [`smprofiler.atlas.onnx_runtime`](/smprofiler/atlas/onnx_runtime.py), which turns this off. In
+other programs, set the environment variable `ORT_DISABLE_TELEMETRY=1` before `onnxruntime` is loaded.
 
 The unit tests in `test/atlas/unit_tests/test_atlas_inference.py` assert numeric
 concordance between the sklearn model and the ONNX model.
