@@ -45,11 +45,11 @@ class SklearnToONNX:
         model,
         model_name: str,
         number_features: int,
-        output_path: Path,
+        output_path: Path | None = None,
         double_precision: bool = False,
         *,
         tree_calibration: float = 1.0,
-    ) -> None:
+    ) -> bytes:
         """
         Convert a fitted candidate scikit-learn pipeline to ONNX with the
         signature
@@ -58,8 +58,9 @@ class SklearnToONNX:
 
         `tree_calibration` is for adjusting the tree ensembles' variance,
         if applicable. (see `model_selection_fitting._tree_std_calibration`)
+
+        Returns the serialized model. It is also written to `output_path`, if provided.
         """
-        output_path.parent.mkdir(parents=True, exist_ok=True)
         tensor_type = DoubleTensorType if double_precision else FloatTensorType
         initial_type = [('X', tensor_type([None, number_features]))]
         onnx_model = cast(ModelProto, convert_sklearn(model, initial_types=initial_type, target_opset=_TARGET_OPSET))
@@ -75,12 +76,17 @@ class SklearnToONNX:
         cls._deduplicate_opset_imports(onnx_model)
         checker.check_model(onnx_model)
 
-        with open(output_path, 'wb') as f:
-            f.write(onnx_model.SerializeToString())
-        size_bytes = output_path.stat().st_size
-        logger.info('ONNX model saved: %s (%.1f KB)', output_path, size_bytes / 1024)
+        onnx_bytes = onnx_model.SerializeToString()
+        size_bytes = len(onnx_bytes)
+        if output_path is not None:
+            output_path.parent.mkdir(parents=True, exist_ok=True)
+            output_path.write_bytes(onnx_bytes)
+            logger.info('ONNX model saved: %s (%.1f KB)', output_path, size_bytes / 1024)
+        else:
+            logger.info('ONNX model created (%.1f KB)', size_bytes / 1024)
         if size_bytes > _SIZE_WARNING_BYTES:
             logger.warning('ONNX model is %.1f MB; consider tighter tree bounds.', size_bytes / 1e6)
+        return onnx_bytes
 
     @classmethod
     def _append_bayesian_ridge_std(cls, onnx_model: ModelProto, model, double_precision: bool) -> None:
@@ -267,7 +273,7 @@ class SklearnToONNXValidation:
     @classmethod
     def validate_onnx(
         cls,
-        onnx_path: Path,
+        onnx_model: Path | bytes,
         sklearn_model,
         model_name: str,
         X_raw: NDArray,
@@ -288,7 +294,7 @@ class SklearnToONNXValidation:
         options = SessionOptions()
         ERROR_LEVEL = 3
         options.log_severity_level = ERROR_LEVEL
-        session = InferenceSession(str(onnx_path), sess_options=options)
+        session = InferenceSession(onnx_model if isinstance(onnx_model, bytes) else str(onnx_model), sess_options=options)
         dtype = np.float64 if double_precision else np.float32
         feeds = {'X': np.asarray(X_raw, dtype=dtype), 'measured': np.asarray(measured_raw, dtype=dtype)}
         onnx_z, onnx_mean, onnx_std = (np.asarray(o, dtype=np.float64).reshape(-1) for o in session.run(list(ONNX_OUTPUT_NAMES), feeds))

@@ -56,6 +56,7 @@ class TrainingStudy:
     _splits: Splits
     _selected: SelectedModel
     _tree_calibration: float | None
+    _onnx_bytes: bytes | None
 
     def __init__(
         self,
@@ -140,7 +141,7 @@ class TrainingStudy:
         atlas_channels_for_training = list(map(lambda c: c.atlas_specific_name, self.scenario.channels))
         identity_only = list(map(lambda c: c.atlas_specific_name, self.scenario.get_channels('identity')))
         _reference_cell_data = LoadFromExtraction.load(
-            self.options.parquet_atlas_path,
+            self.options.atlas_extraction,
             atlas_channels_for_training,
             max_cells=self.options.max_cells,
             rng=self.rng,
@@ -217,7 +218,7 @@ class TrainingStudy:
         n_validate = min(500, len(self._splits.test_indices))
         validation_indices = self._splits.test_indices[:n_validate]
         ordinary, std = SklearnToONNXValidation.validate_onnx(
-            self._get_onnx_model_path(),
+            self._onnx_bytes,
             self._selected.model,
             self._selected.name,
             self.feature_matrices.reference_cell_data_identity[validation_indices],
@@ -237,11 +238,12 @@ class TrainingStudy:
         return tree_calibration
 
     def _export(self) -> None:
-        SklearnToONNX.export_to_onnx(
+        save_to_file = self.options.output_directory is not None
+        self._onnx_bytes = SklearnToONNX.export_to_onnx(
             self._selected.model,
             self._selected.name,
             self.feature_matrices.reference_cell_data_identity_normalized.shape[1],
-            self._get_onnx_model_path(),
+            self._get_onnx_model_path() if save_to_file else None,
             double_precision=False,
             tree_calibration=self._tree_calibration,
         )
@@ -261,21 +263,22 @@ class TrainingStudy:
             'onnx_input_dtype': 'float32',
             'onnx_has_std': True,
         }
-        write_metadata_to_file(
-            self._get_onnx_metadata_path(),
-            **metadata,
-            sum_normalized=True,
-            global_std=self._selected.global_std,
-            tree_calibration=self._tree_calibration,
-        )
+        if save_to_file:
+            write_metadata_to_file(
+                self._get_onnx_metadata_path(),
+                **metadata,
+                sum_normalized=True,
+                global_std=self._selected.global_std,
+                tree_calibration=self._tree_calibration,
+            )
         self.model_saver.save(metadata | {
-            'onnx_bytes': self._get_onnx_model_path().read_bytes(),
+            'onnx_bytes': self._onnx_bytes,
             'training_time_seconds': self._selected.training_time_seconds,
         })
         summary_keys = ['study', 'target_channel', 'architecture_type', 'std_method', 'cv_r2', 'test_r2', 'test_mae']
         self.progress.summary_rows.append(
             {k: metadata[k] for k in summary_keys} | {
-                'onnx_kb': self._get_onnx_model_path().stat().st_size // 1024,
+                'onnx_kb': len(self._onnx_bytes) // 1024,
             }
         )
 
@@ -283,6 +286,7 @@ class TrainingStudy:
         self._splits = None
         self._selected = None
         self._tree_calibration = None
+        self._onnx_bytes = None
 
     def _get_onnx_model_path(self) -> Path:
         return self._get_onnx_file_path('model')

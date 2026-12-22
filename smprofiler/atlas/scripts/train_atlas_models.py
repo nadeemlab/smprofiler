@@ -32,6 +32,12 @@ def parse_args() -> argparse.Namespace:
         help="Name of the source atlas",
     )
     parser.add_argument(
+        "--atlas-files",
+        default="atlas_files",
+        help="Location of the source atlas files: a local directory, or s3://bucket/prefix. "
+             "Files on S3 are streamed, i.e. not saved locally",
+    )
+    parser.add_argument(
         "--output-directory",
         default="models",
         help="Output directory for ONNX models and metadata",
@@ -64,6 +70,12 @@ def parse_args() -> argparse.Namespace:
         help="Save models to the database in addition to local files",
     )
     parser.add_argument(
+        "--no-filesystem-use",
+        action="store_true",
+        help="Do not save models or the atlas extraction to file, and do not use a previously "
+             "saved extraction. Requires --save-to-database. Source atlas files are read from --atlas-files",
+    )
+    parser.add_argument(
         "--verbose",
         action="store_true",
         help="Enable DEBUG logging",
@@ -92,6 +104,8 @@ def main(args: argparse.Namespace) -> None:
         cv_folds=args.cv_folds,
         dry_run=args.dry_run,
         save_to_database=args.save_to_database,
+        no_filesystem_use=args.no_filesystem_use,
+        atlas_files=args.atlas_files,
     )
     t.run()
 

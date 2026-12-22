@@ -111,7 +111,10 @@ apiserver = [
     "zstandard",
 ]
 atlas = [
-    "anndata>=0.10",
+    "anndata>=0.11",
+    "boto3",
+    "botocore",
+    "h5py",
     "numpy>=1.24",
     "pandas>=2.0",
     "pyarrow>=14.0",

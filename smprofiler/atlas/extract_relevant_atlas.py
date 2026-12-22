@@ -1,6 +1,5 @@
 from pathlib import Path
 from io import BytesIO
-from os.path import exists
 import time
 
 import numpy as np
@@ -8,7 +7,6 @@ from numpy.typing import NDArray
 from pyarrow import Table as pyarrow_Table
 from pyarrow.parquet import ParquetFile
 from pyarrow.parquet import ParquetWriter
-from pyarrow.parquet import read_schema
 
 from smprofiler.atlas.channel_names_organizer import ChannelNamesOrganizer
 from smprofiler.atlas.types import CellAtlasSource
@@ -21,6 +19,7 @@ logger = colorized_logger(__name__)
 
 DEFAULT_ATLAS_SOURCE = CellAtlasSource.ALLEN_IMMUNE_HEALTH
 DEFAULT_ATLAS_SMALL = 'cell_atlas_small.parquet'
+DEFAULT_ATLAS_FILES = 'atlas_files'
 
 
 class ExtractRelevantCellAtlas:
@@ -35,13 +34,11 @@ class ExtractRelevantCellAtlas:
     def __init__(
         self,
         atlas_source: CellAtlasSource = DEFAULT_ATLAS_SOURCE,
-        atlas_files_directory: Path = Path('atlas_files'),
+        atlas_files: str = DEFAULT_ATLAS_FILES,
         database_config_file: str | None = None,
         extraction_path: Path = Path(DEFAULT_ATLAS_SMALL)
     ):
-        if not exists(atlas_files_directory):
-            logger.warning('Directory %s for atlas files does not exist.', atlas_files_directory)
-        self.atlas_file_retrieval = AtlasFileRetrieval(atlas_source, atlas_files_directory)
+        self.atlas_file_retrieval = AtlasFileRetrieval(atlas_source, atlas_files)
         self.database_config_file = database_config_file
         self.extraction_path = extraction_path
 
@@ -64,7 +61,7 @@ class ExtractRelevantCellAtlas:
         p = self.extraction_path
         if not p.exists():
             raise FileNotFoundError(f'Atlas parquet file not found: {p}')
-        self._report_parquet_attributes(p)
+        self._report_parquet_attributes(ParquetFile(p), p.stat().st_size, str(p))
 
     def _get_atlas_extraction_parquet(self, atlas_names: list[str], write_to_disk: bool) -> ParquetFile:
         writer = None
@@ -83,16 +80,17 @@ class ExtractRelevantCellAtlas:
             writer.close()
         if disk_writer is not None:
             disk_writer.close()
-        return ParquetFile(in_memory)
+        extraction = ParquetFile(in_memory)
+        self._report_parquet_attributes(extraction, in_memory.getbuffer().nbytes, 'in memory')
+        return extraction
 
-    def _report_parquet_attributes(self, path: Path) -> None:
-        size_mb = path.stat().st_size / (1024 ** 2)
-        schema = read_schema(path)
-        names = list(schema.names)
-        n_rows = ParquetFile(path).metadata.num_rows
+    def _report_parquet_attributes(self, parquet_file: ParquetFile, size_bytes: int, location: str) -> None:
         logger.info(
             'Atlas parquet (%.1f MB): %s cells by %d genes - %s',
-            size_mb, f'{n_rows:,}', len(names), path,
+            size_bytes / (1024 ** 2),
+            f'{parquet_file.metadata.num_rows:,}',
+            len(parquet_file.schema_arrow.names),
+            location,
         )
 
 
@@ -100,7 +98,7 @@ class LoadFromExtraction:
     @classmethod
     def load(
         cls,
-        parquet_path: Path,
+        atlas_extraction: Path | ParquetFile,
         atlas_columns: list[str],
         max_cells: int | None = None,
         rng: np.random.Generator | None = None,
@@ -109,7 +107,7 @@ class LoadFromExtraction:
         Load specific gene columns from the atlas Parquet table.
 
         Args:
-            parquet_path: path to cell_atlas_small.parquet
+            atlas_extraction: path to cell_atlas_small.parquet, or the already open file
             atlas_columns: atlas gene names to load (may contain duplicates when
                 several SMProfiler channels share one atlas gene; each entry
                 becomes its own output column)
@@ -119,11 +117,11 @@ class LoadFromExtraction:
         Returns:
             numpy.NDArray of shape (n_cells, len(atlas_columns)).
         """
-        logger.info('Loading %d atlas columns from parquet: %s', len(atlas_columns), atlas_columns)
+        logger.info('Loading %d atlas columns: %s', len(atlas_columns), atlas_columns)
         t0 = time.monotonic()
 
         unique_columns = list(set(atlas_columns))
-        parquet_file = ParquetFile(parquet_path)
+        parquet_file = atlas_extraction if isinstance(atlas_extraction, ParquetFile) else ParquetFile(atlas_extraction)
         number_cells = parquet_file.metadata.num_rows
         table = parquet_file.read(columns=unique_columns)
 

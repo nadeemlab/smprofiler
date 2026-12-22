@@ -3,6 +3,7 @@ from enum import Enum
 from typing import Literal
 
 from numpy.typing import NDArray
+from pyarrow.parquet import ParquetFile
 from sklearn.pipeline import Pipeline
 
 from attrs import define
@@ -49,11 +50,15 @@ TrainingPlan = tuple[TrainingScenarioStudy, ...]
 
 @define
 class TrainingOptions:
-    output_directory: Path
+    """
+    `output_directory` is `None` if models are not to be saved to file.
+    `atlas_extraction` is a path, or the extraction itself if it is only kept in memory.
+    """
+    output_directory: Path | None
     max_cells: int | None
     cv_folds: int
     database_config_file: Path
-    parquet_atlas_path: Path
+    atlas_extraction: Path | ParquetFile
 
 
 @define
