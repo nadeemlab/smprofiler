@@ -38,7 +38,9 @@ TREE_METHODS = {'random_forest', 'extra_trees'}
 
 # Bounded tree size keeps the exported TreeEnsembleRegressor at a few MB. Unbounded
 # depth on the full atlas would produce graphs of tens to hundreds of MB.
-_TREE_PARAMETERS = dict(n_estimators=100, max_depth=8, min_samples_leaf=100, random_state=42, n_jobs=1)
+#
+# Trees are fitted in parallel on all cores. The fitted trees do not depend on `n_jobs`.
+_TREE_PARAMETERS = dict(n_estimators=100, max_depth=8, min_samples_leaf=100, random_state=42, n_jobs=-1)
 
 
 class ModelSelectionFitting:
@@ -52,8 +54,9 @@ class ModelSelectionFitting:
         """
         Train all candidate models with k-fold cross-validation, select the one with highest R².
 
-        The estimation runs single-threaded (`n_jobs=1`) because `cross_val_score` already
-        parallelizes across folds.
+        Folds are evaluated one at a time, with the parallelism inside each fit. There are
+        many more trees than folds, so this keeps all cores of a large machine busy, during
+        the final refit as well, and avoids one copy of the training data per fold process.
 
         Returns:
             (best_model_name, fitted_best_model, cv_r2_mean, cv_r2_std)
@@ -102,7 +105,7 @@ class ModelSelectionFitting:
         cv_folds: int,
     ) -> tuple[float, float, str]:
         t0 = time.monotonic()
-        scores = cross_val_score(architecture, X, y, cv=cv_folds, scoring='r2', n_jobs=-1)
+        scores = cross_val_score(architecture, X, y, cv=cv_folds, scoring='r2', n_jobs=1)
         mean_r2 = float(scores.mean())
         std_r2 = float(scores.std())
         elapsed = format_elapsed(time.monotonic() - t0)
