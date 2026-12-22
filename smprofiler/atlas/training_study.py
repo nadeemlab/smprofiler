@@ -24,6 +24,7 @@ from smprofiler.atlas.types import SelectedModel
 from smprofiler.atlas.types import CellAtlasSource
 from smprofiler.atlas.types import STD_METHODS
 from smprofiler.atlas.extract_relevant_atlas import LoadFromExtraction
+from smprofiler.atlas.model_saving import ModelSaver
 from smprofiler.atlas.model_selection_fitting import TREE_METHODS
 from smprofiler.atlas.model_selection_fitting import ModelSelectionFitting
 from smprofiler.atlas.artifacts import SklearnToONNX
@@ -50,6 +51,7 @@ class TrainingStudy:
     scenario: TrainingScenarioStudy
     rng: RandomNumberGenerator
     progress: TrainingProgress
+    model_saver: ModelSaver
     feature_matrices: FeatureMatrices
     _splits: Splits
     _selected: SelectedModel
@@ -60,12 +62,14 @@ class TrainingStudy:
         options: TrainingOptions,
         scenario: TrainingScenarioStudy,
         random_number_generator: RandomNumberGenerator,
-        progress: TrainingProgress
+        progress: TrainingProgress,
+        model_saver: ModelSaver,
     ):
         self.options = options
         self.scenario = scenario
         self.rng = random_number_generator
         self.progress = progress
+        self.model_saver = model_saver
 
     def train_models(
         self,
@@ -264,11 +268,10 @@ class TrainingStudy:
             global_std=self._selected.global_std,
             tree_calibration=self._tree_calibration,
         )
-        if self.options.database_config_file is not None:
-            self.progress.model_records.append(metadata | {
-                'onnx_bytes': self._get_onnx_model_path().read_bytes(),
-                'training_time_seconds': self._selected.training_time_seconds,
-            })
+        self.model_saver.save(metadata | {
+            'onnx_bytes': self._get_onnx_model_path().read_bytes(),
+            'training_time_seconds': self._selected.training_time_seconds,
+        })
         summary_keys = ['study', 'target_channel', 'architecture_type', 'std_method', 'cv_r2', 'test_r2', 'test_mae']
         self.progress.summary_rows.append(
             {k: metadata[k] for k in summary_keys} | {

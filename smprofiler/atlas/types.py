@@ -62,7 +62,6 @@ class TrainingProgress:
     number_validated: int
     number_validated_std: int
     summary_rows: list[dict]
-    model_records: list[dict]
 
 
 @define

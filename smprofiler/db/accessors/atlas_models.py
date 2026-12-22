@@ -37,6 +37,14 @@ class StoredAtlasModels:
         with DBCursor(database_config_file=str(database_config_file)) as cursor:
             for record in model_records:
                 cls._store_atlas_model(cursor, **record)
+            # Explicit, because DBCursor only logs an exception raised by its own commit.
+            cursor.connection.commit()
+
+    @classmethod
+    def check_table(cls, database_config_file: Path) -> None:
+        """Raises an exception if the ``atlas_model`` table or one of its columns is missing."""
+        with DBCursor(database_config_file=str(database_config_file)) as cursor:
+            cursor.execute(f'SELECT {", ".join(_METADATA_COLUMNS)}, onnx_model FROM atlas_model LIMIT 0 ;')
 
     @classmethod
     def _store_atlas_model(
