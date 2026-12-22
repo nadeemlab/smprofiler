@@ -24,6 +24,7 @@ from smprofiler.atlas.types import SelectedModel
 from smprofiler.atlas.types import CellAtlasSource
 from smprofiler.atlas.types import STD_METHODS
 from smprofiler.atlas.extract_relevant_atlas import LoadFromExtraction
+from smprofiler.atlas.model_saving import ModelSaver
 from smprofiler.atlas.model_selection_fitting import TREE_METHODS
 from smprofiler.atlas.model_selection_fitting import ModelSelectionFitting
 from smprofiler.atlas.artifacts import SklearnToONNX
@@ -50,22 +51,26 @@ class TrainingStudy:
     scenario: TrainingScenarioStudy
     rng: RandomNumberGenerator
     progress: TrainingProgress
+    model_saver: ModelSaver
     feature_matrices: FeatureMatrices
     _splits: Splits
     _selected: SelectedModel
     _tree_calibration: float | None
+    _onnx_bytes: bytes | None
 
     def __init__(
         self,
         options: TrainingOptions,
         scenario: TrainingScenarioStudy,
         random_number_generator: RandomNumberGenerator,
-        progress: TrainingProgress
+        progress: TrainingProgress,
+        model_saver: ModelSaver,
     ):
         self.options = options
         self.scenario = scenario
         self.rng = random_number_generator
         self.progress = progress
+        self.model_saver = model_saver
 
     def train_models(
         self,
@@ -97,6 +102,10 @@ class TrainingStudy:
             ordinary, std = self._validate_onnx()
             ordinary_concordances += 1 if ordinary else 0
             std_concordances += 1 if std else 0
+            if ordinary and std:
+                self._save()
+            else:
+                logger.error('Not saving model for "%s": the ONNX model does not match the original.', channel.study_specific_name)
             self._cleanup_training_state()
         self.progress.model_counter += model_counter
         self.progress.number_validated += ordinary_concordances
@@ -107,6 +116,13 @@ class TrainingStudy:
             logger.warning('Something went wrong forming cross validation split.')
             return False
         self._train_and_select_best_model()
+        if ModelSelectionFitting.performance_collapsed(self._selected.cv_r2, self._selected.test_r2):
+            logger.error(
+                'Not exporting model for "%s": test R²=%.4f is far below cross-validation R²=%.4f.',
+                target_channel, self._selected.test_r2, self._selected.cv_r2,
+            )
+            self._cleanup_training_state()
+            return False
         self._export()
         return True
 
@@ -129,7 +145,7 @@ class TrainingStudy:
         atlas_channels_for_training = list(map(lambda c: c.atlas_specific_name, self.scenario.channels))
         identity_only = list(map(lambda c: c.atlas_specific_name, self.scenario.get_channels('identity')))
         _reference_cell_data = LoadFromExtraction.load(
-            self.options.parquet_atlas_path,
+            self.options.atlas_extraction,
             atlas_channels_for_training,
             max_cells=self.options.max_cells,
             rng=self.rng,
@@ -206,7 +222,7 @@ class TrainingStudy:
         n_validate = min(500, len(self._splits.test_indices))
         validation_indices = self._splits.test_indices[:n_validate]
         ordinary, std = SklearnToONNXValidation.validate_onnx(
-            self._get_onnx_model_path(),
+            self._onnx_bytes,
             self._selected.model,
             self._selected.name,
             self.feature_matrices.reference_cell_data_identity[validation_indices],
@@ -226,14 +242,15 @@ class TrainingStudy:
         return tree_calibration
 
     def _export(self) -> None:
-        SklearnToONNX.export_to_onnx(
+        self._onnx_bytes = SklearnToONNX.export_to_onnx(
             self._selected.model,
             self._selected.name,
             self.feature_matrices.reference_cell_data_identity_normalized.shape[1],
-            self._get_onnx_model_path(),
             double_precision=False,
             tree_calibration=self._tree_calibration,
         )
+
+    def _save(self) -> None:
         metadata = {
             'study': self.scenario.study_handle,
             'target_channel': self._splits.target_channel,
@@ -250,22 +267,26 @@ class TrainingStudy:
             'onnx_input_dtype': 'float32',
             'onnx_has_std': True,
         }
-        write_metadata_to_file(
-            self._get_onnx_metadata_path(),
-            **metadata,
-            sum_normalized=True,
-            global_std=self._selected.global_std,
-            tree_calibration=self._tree_calibration,
-        )
-        if self.options.database_config_file is not None:
-            self.progress.model_records.append(metadata | {
-                'onnx_bytes': self._get_onnx_model_path().read_bytes(),
-                'training_time_seconds': self._selected.training_time_seconds,
-            })
+        if self.options.output_directory is not None:
+            path = self._get_onnx_model_path()
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(self._onnx_bytes)
+            logger.info('ONNX model saved: %s', path)
+            write_metadata_to_file(
+                self._get_onnx_metadata_path(),
+                **metadata,
+                sum_normalized=True,
+                global_std=self._selected.global_std,
+                tree_calibration=self._tree_calibration,
+            )
+        self.model_saver.save(metadata | {
+            'onnx_bytes': self._onnx_bytes,
+            'training_time_seconds': self._selected.training_time_seconds,
+        })
         summary_keys = ['study', 'target_channel', 'architecture_type', 'std_method', 'cv_r2', 'test_r2', 'test_mae']
         self.progress.summary_rows.append(
             {k: metadata[k] for k in summary_keys} | {
-                'onnx_kb': self._get_onnx_model_path().stat().st_size // 1024,
+                'onnx_kb': len(self._onnx_bytes) // 1024,
             }
         )
 
@@ -273,6 +294,7 @@ class TrainingStudy:
         self._splits = None
         self._selected = None
         self._tree_calibration = None
+        self._onnx_bytes = None
 
     def _get_onnx_model_path(self) -> Path:
         return self._get_onnx_file_path('model')

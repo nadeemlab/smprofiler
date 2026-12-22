@@ -8,8 +8,9 @@ Input normalization happens inside the graph.
 """
 import numpy as np
 from numpy.typing import NDArray
-from onnxruntime import InferenceSession
-from onnxruntime import SessionOptions
+
+from smprofiler.atlas.onnx_runtime import InferenceSession
+from smprofiler.atlas.onnx_runtime import create_session
 
 _INPUT_NAMES = ('X', 'measured')
 _OUTPUT_NAMES = ('z', 'mean', 'std')
@@ -19,14 +20,7 @@ class AtlasReferenceModel:
     session: InferenceSession
 
     def __init__(self, onnx_model: bytes | str):
-        self.session = self._load_model(onnx_model)
-
-    def _load_model(self, onnx_model: bytes | str) -> InferenceSession:
-        """Return an onnxruntime session for a model given as ONNX bytes or a file path."""
-        options = SessionOptions()
-        ERROR_LEVEL = 3
-        options.log_severity_level = ERROR_LEVEL
-        return InferenceSession(onnx_model, sess_options=options)
+        self.session = create_session(onnx_model)
 
     def normalize_functional_marker(
         self,

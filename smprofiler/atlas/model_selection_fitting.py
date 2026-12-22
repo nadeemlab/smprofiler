@@ -38,7 +38,12 @@ TREE_METHODS = {'random_forest', 'extra_trees'}
 
 # Bounded tree size keeps the exported TreeEnsembleRegressor at a few MB. Unbounded
 # depth on the full atlas would produce graphs of tens to hundreds of MB.
-_TREE_PARAMETERS = dict(n_estimators=100, max_depth=8, min_samples_leaf=100, random_state=42, n_jobs=1)
+#
+# Trees are fitted in parallel on all cores. The fitted trees do not depend on `n_jobs`.
+_TREE_PARAMETERS = dict(n_estimators=100, max_depth=8, min_samples_leaf=100, random_state=42, n_jobs=-1)
+
+# Largest acceptable drop in R² from cross-validation to the held-out test set.
+_MAX_R2_DROP = 0.1
 
 
 class ModelSelectionFitting:
@@ -52,12 +57,19 @@ class ModelSelectionFitting:
         """
         Train all candidate models with k-fold cross-validation, select the one with highest R².
 
-        The estimation runs single-threaded (`n_jobs=1`) because `cross_val_score` already
-        parallelizes across folds.
+        Folds are evaluated one at a time, with the parallelism inside each fit. There are
+        many more trees than folds, so this keeps all cores of a large machine busy, during
+        the final refit as well, and avoids one copy of the training data per fold process.
+
+        The data are converted to double precision for fitting. The sum-normalized features
+        are exactly collinear (they add up to 1), and in single precision this can make
+        BayesianRidge diverge when there are many cells.
 
         Returns:
             (best_model_name, fitted_best_model, cv_r2_mean, cv_r2_std)
         """
+        X_train = X_train.astype(np.float64)
+        y_train = y_train.astype(np.float64)
         candidates = cls.build_model_candidates()
         logger.info('  Training %d model candidates with %d-fold CV …', len(candidates), cv_folds)
         bar_format = '  {desc}: {n_fmt}/{total_fmt} [{bar}] {postfix}'
@@ -78,6 +90,14 @@ class ModelSelectionFitting:
         elapsed = format_elapsed(time.monotonic() - t0)
         logger.info('  → Done in %s  (CV R²=%.4f ± %.4f)', elapsed, best_r2, best_std)
         return best_name, fitted_best_model, best_r2, best_std
+
+    @classmethod
+    def performance_collapsed(cls, cv_r2: float, test_r2: float) -> bool:
+        """
+        Whether the final refitted model is much worse on the test set than cross-validation
+        indicated, i.e. whether something went wrong in the final fit.
+        """
+        return not test_r2 >= cv_r2 - _MAX_R2_DROP
 
     @classmethod
     def build_model_candidates(cls) -> list[tuple[str, Pipeline]]:
@@ -102,7 +122,7 @@ class ModelSelectionFitting:
         cv_folds: int,
     ) -> tuple[float, float, str]:
         t0 = time.monotonic()
-        scores = cross_val_score(architecture, X, y, cv=cv_folds, scoring='r2', n_jobs=-1)
+        scores = cross_val_score(architecture, X, y, cv=cv_folds, scoring='r2', n_jobs=1)
         mean_r2 = float(scores.mean())
         std_r2 = float(scores.std())
         elapsed = format_elapsed(time.monotonic() - t0)

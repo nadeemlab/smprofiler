@@ -7,6 +7,16 @@ smprofiler atlas train-atlas-models \
  --save-to-database
 ```
 
+Each model is saved to the database as soon as it is trained.
+
+By default the models, and the small extraction from the cell atlas, are also saved to file.
+Use `--no-filesystem-use` to keep these in memory only.
+
+The source atlas files are read from the `atlas_files/` directory, or from the location given
+by `--atlas-files`. This can be another directory or an S3 location, `s3://bucket/prefix`. Files
+on S3 are streamed, i.e. not saved locally. The usual AWS credentials are used, for example the
+IAM role of an EC2 instance, with permissions `s3:ListBucket` and `s3:GetObject`.
+
 ## Pipeline
 The `atlas/` module contains:
 
@@ -81,7 +91,12 @@ are a first approximation and should be revisited after a full-data run.
 
 ## Validation
 `validate_onnx` runs each exported model on original rows held out and compares the models
-trained with 3 different architectures against the numpy/sklearn reference.
+trained with 3 different architectures against the numpy/sklearn reference. A model that does
+not match is reported and not saved.
+
+**Telemetry.** Recent versions of `onnxruntime` send usage data to Microsoft by default. Always import
+it from [`smprofiler.atlas.onnx_runtime`](/smprofiler/atlas/onnx_runtime.py), which turns this off. In
+other programs, set the environment variable `ORT_DISABLE_TELEMETRY=1` before `onnxruntime` is loaded.
 
 The unit tests in `test/atlas/unit_tests/test_atlas_inference.py` assert numeric
 concordance between the sklearn model and the ONNX model.

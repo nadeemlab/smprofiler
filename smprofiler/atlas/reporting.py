@@ -79,7 +79,10 @@ def report_plan_options(plan: TrainingPlan, options: TrainingOptions) -> None:
         f'Atlas-reference model training -- '
         f'{len(plan)} studies, {total_models} models total'
     )
-    logger.info('Output directory: %s', options.output_directory.resolve())
+    if options.output_directory is not None:
+        logger.info('Output directory: %s', options.output_directory.resolve())
+    else:
+        logger.info('Not saving models to file.')
     if options.max_cells:
         logger.info('Max atlas cells per study: %s', f'{options.max_cells:,}')
     else:
@@ -122,5 +125,6 @@ def report_execution_summary(run_start, options: TrainingOptions, progress: Trai
                 f'  {row["test_mae"]:>10.4f}  {row["onnx_kb"]:>6}',
                 flush=True,
             )
-    print(f'\nModels saved to: {options.output_directory.resolve()}', flush=True)
+    if options.output_directory is not None:
+        print(f'\nModels saved to: {options.output_directory.resolve()}', flush=True)
 
